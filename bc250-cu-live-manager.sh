@@ -191,18 +191,27 @@ detect_umr_instance() {
 }
 
 select_umr_instance() {
-	local detected
-	if [ -n "$UMR_INSTANCE" ]; then
+	local detected persisted="$UMR_INSTANCE"
+	# An explicit CLI override (--umr-instance / -i) always wins.
+	if [ "$UMR_INSTANCE_SOURCE" = "cli" ] && [ -n "$UMR_INSTANCE" ]; then
 		validate_umr_instance "$UMR_INSTANCE" || die "invalid --umr-instance '$UMR_INSTANCE' (expected non-negative integer)"
-		UMR_INSTANCE_SOURCE="${UMR_INSTANCE_SOURCE:-env}"
 		init_umr_instance_args
 		return 0
 	fi
+	# Otherwise prefer live detection. The DRI instance number is not stable across
+	# boots (e.g. /dev/dri/card0 <-> card1 after a power-cycle), so a value persisted
+	# in the service config (EnvironmentFile) must not override detection, or the boot
+	# service runs `umr -i <stale>` and fails. Keep the persisted/env value only as a
+	# fallback for when detection cannot find the BC-250.
 	detected="$(detect_umr_instance || true)"
 	if [ -n "$detected" ]; then
 		UMR_INSTANCE="$detected"
 		UMR_INSTANCE_SOURCE="auto"
+	elif [ -n "$persisted" ] && validate_umr_instance "$persisted"; then
+		UMR_INSTANCE="$persisted"
+		UMR_INSTANCE_SOURCE="env"
 	else
+		UMR_INSTANCE=""
 		UMR_INSTANCE_SOURCE="default"
 	fi
 	init_umr_instance_args
